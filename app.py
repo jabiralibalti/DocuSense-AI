@@ -1,6 +1,4 @@
-import os
-import re
-import tempfile
+
 import streamlit as st
 import numpy as np
 import faiss
@@ -15,17 +13,27 @@ from sentence_transformers import SentenceTransformer
 st.set_page_config(
     page_title="DocuMind AI",
     page_icon="📚",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    layout="wide"
 )
+
+
+# ---------------- SECURE CONFIGURATION ----------------
+
+try:
+    GROQ_API_KEY = st.secrets["GROQ_API_KEY"]
+    GROQ_MODEL = st.secrets["GROQ_MODEL"]
+except KeyError:
+    st.error(
+        "Configuration missing. Please add GROQ_API_KEY "
+        "and GROQ_MODEL in Streamlit Secrets."
+    )
+    st.stop()
 
 
 # ---------------- CUSTOM CSS ----------------
 
 st.markdown("""
 <style>
-
-/* Main page */
 .stApp {
     background-color: #F7F9FD;
     color: #202944;
@@ -33,82 +41,49 @@ st.markdown("""
 
 .main .block-container {
     padding-top: 2rem;
-    padding-bottom: 3rem;
 }
 
-/* Main text */
-h1, h2, h3, h4, p, label {
+h1, h2, h3, p, label {
     color: #202944 !important;
 }
 
-/* Hero section */
 .hero {
     background: linear-gradient(135deg, #4F46E5, #06B6D4);
     padding: 30px;
     border-radius: 18px;
-    color: white !important;
     margin-bottom: 25px;
 }
 
-.hero h1 {
+.hero h1, .hero p {
     color: white !important;
-    font-size: 38px;
 }
 
-.hero p {
-    color: white !important;
-    font-size: 17px;
-}
-
-/* Sidebar */
 section[data-testid="stSidebar"] {
     background-color: #171B36;
 }
 
 section[data-testid="stSidebar"] * {
-    color: #FFFFFF !important;
+    color: white !important;
 }
 
-/* Sidebar input fields */
-section[data-testid="stSidebar"] input,
-section[data-testid="stSidebar"] textarea {
-    background-color: #FFFFFF !important;
-    color: #202944 !important;
-}
-
-/* Main input fields */
 .stTextInput input,
-.stTextArea textarea,
 .stChatInput textarea {
-    background-color: #FFFFFF !important;
+    background-color: white !important;
     color: #202944 !important;
-    border: 1px solid #CBD5E1 !important;
 }
 
-/* Buttons */
 .stButton button {
     background: linear-gradient(135deg, #4F46E5, #06B6D4);
     color: white !important;
     border: none;
     border-radius: 10px;
-    padding: 10px 20px;
 }
 
-/* Chat messages */
 [data-testid="stChatMessage"] {
-    background-color: #FFFFFF;
+    background-color: white;
     border: 1px solid #E2E8F0;
     border-radius: 12px;
-    padding: 12px;
 }
-
-/* File uploader */
-[data-testid="stFileUploader"] {
-    background-color: #FFFFFF;
-    border-radius: 12px;
-    padding: 10px;
-}
-
 </style>
 """, unsafe_allow_html=True)
 
@@ -134,44 +109,19 @@ st.markdown("""
 <div class="hero">
     <h1>📚 DocuMind AI</h1>
     <p>Your Documents. Your Knowledge. One AI.</p>
-    <p>Upload your PDF and ask questions using Artificial Intelligence.</p>
+    <p>Upload your PDF and ask questions using AI.</p>
 </div>
 """, unsafe_allow_html=True)
 
 
-# ---------------- SIDEBAR SETTINGS ----------------
+# ---------------- SIDEBAR ----------------
 
 with st.sidebar:
-
-    st.title("⚙️ Settings")
-
-    st.subheader("Groq API Configuration")
-
-    api_key = st.text_input(
-        "Groq API Key",
-        type="password",
-        placeholder="Enter your Groq API key"
-    )
-
-    model_name = st.selectbox(
-        "Select AI Model",
-        [
-            "openai/gpt-oss-20b",
-            "openai/gpt-oss-120b"
-        ]
-    )
-
+    st.title("📚 DocuMind AI")
+    st.write("AI PDF Assistant")
     st.divider()
 
-    st.subheader("Embedding Model")
-
-    embedding_model_name = "sentence-transformers/all-MiniLM-L6-v2"
-
-    st.info(
-        "Embedding Model: all-MiniLM-L6-v2"
-    )
-
-    st.divider()
+    st.success("AI configuration loaded securely.")
 
     if st.button("🗑️ Clear Chat"):
         st.session_state.messages = []
@@ -185,7 +135,7 @@ with st.sidebar:
         st.rerun()
 
 
-# ---------------- LOAD EMBEDDING MODEL ----------------
+# ---------------- EMBEDDING MODEL ----------------
 
 @st.cache_resource
 def load_embedding_model():
@@ -194,12 +144,11 @@ def load_embedding_model():
     )
 
 
-# ---------------- PDF TEXT EXTRACTION ----------------
+# ---------------- PDF EXTRACTION ----------------
 
 def extract_pdf_text(pdf_file):
 
     reader = PdfReader(pdf_file)
-
     pages = []
 
     for page_number, page in enumerate(reader.pages, start=1):
@@ -223,10 +172,7 @@ def create_chunks(pages, chunk_size=500, overlap=100):
 
     for page in pages:
 
-        text = page["text"]
-
-        words = text.split()
-
+        words = page["text"].split()
         start = 0
 
         while start < len(words):
@@ -245,7 +191,7 @@ def create_chunks(pages, chunk_size=500, overlap=100):
     return chunks
 
 
-# ---------------- CREATE VECTOR DATABASE ----------------
+# ---------------- VECTOR DATABASE ----------------
 
 def create_vector_database(chunks):
 
@@ -267,13 +213,12 @@ def create_vector_database(chunks):
     dimension = embeddings.shape[1]
 
     index = faiss.IndexFlatIP(dimension)
-
     index.add(embeddings)
 
     return index
 
 
-# ---------------- SEARCH RELEVANT CHUNKS ----------------
+# ---------------- DOCUMENT SEARCH ----------------
 
 def search_documents(question, index, chunks, top_k=4):
 
@@ -298,30 +243,29 @@ def search_documents(question, index, chunks, top_k=4):
     results = []
 
     for idx in indices[0]:
-
         if idx >= 0:
             results.append(chunks[idx])
 
     return results
 
 
-# ---------------- GENERATE AI ANSWER ----------------
+# ---------------- GROQ AI RESPONSE ----------------
 
-def generate_answer(question, context, api_key, model_name):
+def generate_answer(question, context):
 
-    client = Groq(api_key=api_key)
+    client = Groq(api_key=GROQ_API_KEY)
 
     prompt = f"""
-You are DocuMind AI, an intelligent document assistant.
+You are DocuMind AI, an intelligent PDF assistant.
 
-Answer the user's question using the provided document context.
+Answer the user's question using the document context.
 
 Instructions:
-1. Give clear and easy-to-understand answers.
-2. Use information from the document.
-3. If the answer is not available in the document, clearly say so.
-4. Do not invent information.
-5. Mention relevant page numbers when possible.
+1. Use simple and clear language.
+2. Give accurate answers.
+3. Do not invent information.
+4. If the answer is not in the document, say so.
+5. Mention relevant page numbers.
 
 DOCUMENT CONTEXT:
 
@@ -335,7 +279,7 @@ ANSWER:
 """
 
     response = client.chat.completions.create(
-        model=model_name,
+        model=GROQ_MODEL,
         messages=[
             {
                 "role": "user",
@@ -349,7 +293,7 @@ ANSWER:
     return response.choices[0].message.content
 
 
-# ---------------- PDF UPLOAD SECTION ----------------
+# ---------------- PDF UPLOAD ----------------
 
 st.subheader("📄 Upload Your PDF")
 
@@ -362,39 +306,32 @@ if uploaded_file is not None:
 
     if st.button("🚀 Process Document"):
 
-        with st.spinner("Reading and processing your PDF..."):
+        with st.spinner("Processing your document..."):
 
             try:
 
                 pages = extract_pdf_text(uploaded_file)
 
                 if not pages:
-                    st.error(
-                        "No readable text found in this PDF."
-                    )
+                    st.error("No readable text found in this PDF.")
 
                 else:
 
                     chunks = create_chunks(pages)
-
                     index = create_vector_database(chunks)
 
                     st.session_state.chunks = chunks
-
                     st.session_state.index = index
-
                     st.session_state.document_ready = True
-
                     st.session_state.messages = []
 
                     st.success(
-                        f"Document processed successfully! "
+                        f"PDF processed successfully! "
                         f"{len(pages)} pages and "
-                        f"{len(chunks)} text chunks created."
+                        f"{len(chunks)} chunks created."
                     )
 
             except Exception as e:
-
                 st.error(f"Processing error: {str(e)}")
 
 
@@ -406,98 +343,77 @@ st.subheader("💬 Ask Questions About Your Document")
 
 if st.session_state.document_ready:
 
-    st.success("Your document is ready. Ask your question below.")
+    st.success("Your document is ready!")
 
-    # Display previous messages
     for message in st.session_state.messages:
 
         with st.chat_message(message["role"]):
-
             st.markdown(message["content"])
 
-    # User question
     question = st.chat_input(
         "Ask something about your PDF..."
     )
 
     if question:
 
-        if not api_key:
+        st.session_state.messages.append({
+            "role": "user",
+            "content": question
+        })
 
-            st.warning(
-                "Please enter your Groq API key in the sidebar."
-            )
+        with st.chat_message("user"):
+            st.markdown(question)
 
-        else:
+        with st.chat_message("assistant"):
 
-            st.session_state.messages.append({
-                "role": "user",
-                "content": question
-            })
+            with st.spinner("Thinking..."):
 
-            with st.chat_message("user"):
-                st.markdown(question)
+                try:
 
-            with st.chat_message("assistant"):
+                    relevant_chunks = search_documents(
+                        question,
+                        st.session_state.index,
+                        st.session_state.chunks
+                    )
 
-                with st.spinner("Searching your document..."):
+                    context = "\n\n".join(
+                        [
+                            f"Page {chunk['page']}:\n{chunk['text']}"
+                            for chunk in relevant_chunks
+                        ]
+                    )
 
-                    try:
+                    answer = generate_answer(
+                        question,
+                        context
+                    )
 
-                        relevant_chunks = search_documents(
-                            question,
-                            st.session_state.index,
-                            st.session_state.chunks
+                    st.markdown(answer)
+
+                    source_pages = sorted(
+                        set(
+                            chunk["page"]
+                            for chunk in relevant_chunks
                         )
+                    )
 
-                        context_parts = []
+                    st.caption(
+                        "Sources: Pages "
+                        + ", ".join(map(str, source_pages))
+                    )
 
-                        for chunk in relevant_chunks:
+                    st.session_state.messages.append({
+                        "role": "assistant",
+                        "content": answer
+                    })
 
-                            context_parts.append(
-                                f"Page {chunk['page']}:\n"
-                                f"{chunk['text']}"
-                            )
-
-                        context = "\n\n".join(context_parts)
-
-                        answer = generate_answer(
-                            question,
-                            context,
-                            api_key,
-                            model_name
-                        )
-
-                        st.markdown(answer)
-
-                        # Show sources
-                        source_pages = sorted(
-                            set(
-                                chunk["page"]
-                                for chunk in relevant_chunks
-                            )
-                        )
-
-                        st.caption(
-                            "Sources: Pages "
-                            + ", ".join(map(str, source_pages))
-                        )
-
-                        st.session_state.messages.append({
-                            "role": "assistant",
-                            "content": answer
-                        })
-
-                    except Exception as e:
-
-                        st.error(
-                            f"An error occurred: {str(e)}"
-                        )
+                except Exception as e:
+                    st.error(f"AI error: {str(e)}")
 
 else:
 
     st.info(
-        "Please upload and process a PDF before asking questions."
+        "Upload and process a PDF before asking questions."
     )
 
 
@@ -506,7 +422,7 @@ else:
 st.divider()
 
 st.markdown(
-    "<center>Built with ❤️ using Streamlit, Groq, "
-    "Sentence Transformers and FAISS</center>",
+    "<center>Built with Streamlit, Groq, FAISS "
+    "and Sentence Transformers</center>",
     unsafe_allow_html=True
 )
